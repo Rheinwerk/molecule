@@ -94,7 +94,8 @@
         ec2_instance: "{{ item.instances[0] }}"
         ec2_entry:
           instance: "{{ ec2_platform.name }}"
-          address: "{{ ec2_instance.public_ip_address if ec2_platform.assign_public_ip else ec2_instance.private_ip_address }}"
+          # the ProxyCommand in molecule.yml opens the tunnel by instance ID
+          address: "{{ ec2_instance.instance_id }}"
           user: "{{ ec2_platform.ssh_user }}"
           port: 22
           identity_file: "{{ ec2_key_path }}"
@@ -111,16 +112,6 @@
         content: "{{ ec2_instance_config | to_nice_yaml }}"
         mode: "0600"
 
-    - name: Wait for SSH
-      ansible.builtin.wait_for:
-        host: "{{ item.address }}"
-        port: "{{ item.port }}"
-        search_regex: SSH
-        timeout: 300
-      loop: "{{ ec2_instance_config }}"
-      loop_control:
-        label: "{{ item.instance }}"
-
     - name: Add the instances for the image check
       ansible.builtin.add_host:
         name: "{{ item.instance }}"
@@ -129,7 +120,9 @@
         ansible_port: "{{ item.port }}"
         ansible_user: "{{ item.user }}"
         ansible_ssh_private_key_file: "{{ item.identity_file }}"
-        ansible_ssh_common_args: -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no
+        ansible_ssh_common_args: >-
+          -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no
+          {{ molecule_yml.driver.options.ansible_connection_options.ansible_ssh_common_args }}
       loop: "{{ ec2_instance_config }}"
       loop_control:
         label: "{{ item.instance }}"
@@ -142,6 +135,11 @@
   gather_facts: false
   become: true
   tasks:
+    # through the endpoint tunnel: the runner cannot reach port 22 directly
+    - name: Wait for SSH
+      ansible.builtin.wait_for_connection:
+        timeout: 300
+
     - name: Wait for cloud-init to finish
       ansible.builtin.command: cloud-init status --wait
       changed_when: false
