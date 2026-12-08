@@ -228,7 +228,9 @@ What a run does:
    reads the deleted blocks from the disk on purpose.
 3. converge, idempotence and verify run as in the docker scenario, over SSH as `cd-admin` with `become`.
    SSH goes through the EC2 Instance Connect Endpoint of the subnet (`aws ec2-instance-connect open-tunnel
-   --instance-id` as `ProxyCommand`, AWS CLI v2 on the runner), not to the public IP.
+   --instance-id` as `ProxyCommand`, AWS CLI v2 on the runner), not to the public IP. AWS limits a tunnel
+   to one hour and an endpoint to 20 concurrent connections, so a step that holds one SSH connection for
+   over an hour fails, and many roles started at once can hit the connection limit.
 4. `destroy.yml` terminates the instances by their `Name` tag. If it never runs, the instance shuts itself
    down after 90 minutes and the shutdown terminates it, and [ec2-cleanup.yml](.github/workflows/ec2-cleanup.yml)
    terminates every `Purpose: molecule` instance older than 2 hours once an hour.
