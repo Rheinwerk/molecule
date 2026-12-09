@@ -214,8 +214,8 @@ account ID stays out of the public logs) and the variables `MOLECULE_EC2_SUBNET_
 What a run does:
 
 1. `create.yml` picks the newest available AMI named `baseimage_<distro>-*-<arch>` (for example
-   `baseimage_debian13-*-amd64`) owned by the account and starts one instance with a public IP, IMDSv2 only,
-   no instance profile and the tags `Name`, `Purpose: molecule`, `molecule-repository` and `molecule-run`.
+   `baseimage_debian13-*-amd64`) owned by the account and starts one instance with a public IP (outbound only),
+   IMDSv2 only, no instance profile and the tags `Name`, `Purpose: molecule`, `molecule-repository` and `molecule-run`.
    It creates no security group, key pair or IAM resource. The SSH key of the run goes to the image's
    default user (`cd-admin`) through cloud-init.
 2. At boot, before sshd starts, [wipe-image-secrets.sh](scenarios/ec2/files/wipe-image-secrets.sh)
@@ -227,6 +227,10 @@ What a run does:
    keeps them out of the public CI logs by accident (diff output, verbosity), it does not stop a role that
    reads the deleted blocks from the disk on purpose.
 3. converge, idempotence and verify run as in the docker scenario, over SSH as `cd-admin` with `become`.
+   SSH goes through the EC2 Instance Connect Endpoint of the subnet (`aws ec2-instance-connect open-tunnel
+   --instance-id` as `ProxyCommand`, AWS CLI v2 on the runner), not to the public IP. AWS limits a tunnel
+   to one hour and an endpoint to 20 concurrent connections, so a step that holds one SSH connection for
+   over an hour fails, and many roles started at once can hit the connection limit.
 4. `destroy.yml` terminates the instances by their `Name` tag. If it never runs, the instance shuts itself
    down after 90 minutes and the shutdown terminates it, and [ec2-cleanup.yml](.github/workflows/ec2-cleanup.yml)
    terminates every `Purpose: molecule` instance older than 2 hours once an hour.
@@ -241,10 +245,12 @@ What the account owner sets up (in the CenterDevice staging account):
 - an IAM role with a trust policy on the GitHub OIDC provider for `job_workflow_ref` above and `sub` of the
   Rheinwerk repositories, allowed to describe images, subnets and instances, to run instances only from the
   baseimage AMIs into that subnet and security group with `Purpose: molecule` tags, and to terminate only
-  instances tagged that way
-- a subnet with public IPs and no route to internal services, and a security group with SSH in and all out
+  instances tagged that way, and to describe EC2 Instance Connect Endpoints and open tunnels through them
+  to port 22 in that subnet
+- a subnet with public IPs and no route to internal services, an EC2 Instance Connect Endpoint in it, and a
+  security group with SSH in from the endpoint only and all out
 
-Local run, with AWS credentials for that account in the environment and `boto3` from
+Local run, with AWS credentials for that account in the environment, the AWS CLI v2 and `boto3` from
 [requirements/requirements-ec2.txt](requirements/requirements-ec2.txt):
 
 ```bash

@@ -10,6 +10,11 @@ driver:
   name: default
   options:
     managed: true
+    # SSH goes through the EC2 Instance Connect Endpoint of the subnet, so the security group needs no
+    # SSH from the internet; the address in the instance config is the instance ID (%h)
+    ansible_connection_options:
+      ansible_ssh_common_args: >-
+        -o ProxyCommand="aws ec2-instance-connect open-tunnel --instance-id %h --region ${MOLECULE_EC2_REGION:-eu-central-1}"
 platforms:
   - name: ${CI_HOSTNAME}-${CI_PROJECT_NAME_MOLECULE}-${CI_JOB_ID}
     # CI_HOSTNAME is MOLECULE_DISTRO without punctuation: debian-13 -> baseimage_debian13-*-amd64
@@ -19,6 +24,7 @@ platforms:
     region: ${MOLECULE_EC2_REGION:-eu-central-1}
     vpc_subnet_id: ${MOLECULE_EC2_SUBNET_ID}
     security_group_id: ${MOLECULE_EC2_SECURITY_GROUP_ID}
+    # outbound only (package mirrors, GitHub, Galaxy); SSH comes in through the endpoint
     assign_public_ip: true
     ssh_user: ${MOLECULE_EC2_SSH_USER:-cd-admin}
     # the instance powers itself off (and terminates) after this many minutes if destroy never runs
@@ -32,6 +38,8 @@ provisioner:
       display_failed_stderr: true
       host_key_checking: false
       remote_tmp: '/tmp/.ansible-${USER}/tmp'
+      # the SSH connect timeout also covers opening the Instance Connect tunnel (default 10)
+      timeout: 30
       callback_result_format: yaml
     diff:
       always: true

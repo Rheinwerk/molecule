@@ -12,11 +12,11 @@ on:
         required: true
     inputs:
       subnet_id:
-        description: Subnet for the instances (public IPs, no route to internal services)
+        description: Subnet for the instances (public IPs, no route to internal services, an EC2 Instance Connect Endpoint)
         type: string
         required: true
       security_group_id:
-        description: Security group for the instances (SSH in, all out)
+        description: Security group for the instances (SSH in from the endpoint, all out)
         type: string
         required: true
       aws_region:
